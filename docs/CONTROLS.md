@@ -9,12 +9,25 @@ Turning **Motion spotlight** off sends:
 ```json
 {
   "NightModeLightSourceAlert": 0,
-  "NightVisionMode": true,
   "PIRAction": "Stream"
 }
 ```
 
 Turning it on sends `NightModeLightSourceAlert: 1` and `PIRAction: Stream+Spotlight`. This changes future motion behavior. It is not a verified immediate manual lamp-off command.
+
+The motion spotlight switch represents the desired policy, saved across Home
+Assistant restarts. The optional `spotlight_defaults` option sets initial values
+by Frigate camera name; cameras without a default remain unmanaged until a switch
+is changed. A registration
+webhook reapplies the saved policy, with up to three attempts. The **Motion
+spotlight policy pending** problem sensor stays on if the camera did not
+acknowledge the request; it does not establish physical lamp state. Changing
+the motion spotlight policy no longer changes the separate IR setting.
+An explicitly selected IR night-vision policy is also saved and reapplied on
+registration; its `policy_pending` attribute reports missing acknowledgement.
+
+The API's `IRLEDsOn` value is a counter on the observed cameras, so the bridge
+does not interpret it as a current on/off state.
 
 ## Audio
 

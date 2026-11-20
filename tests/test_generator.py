@@ -17,6 +17,51 @@ SPEC.loader.exec_module(GENERATOR)
 
 
 class GeneratorTest(unittest.TestCase):
+    def test_optional_frigate_service_is_rendered_and_manifested(self) -> None:
+        inventory = GENERATOR.read_inventory(ROOT / "config/inventory.example.yaml")
+        inventory["frigate"]["service"] = {
+            "image": "ghcr.io/blakeblackshear/frigate:0.17.0",
+            "devices": ["/dev/dri:/dev/dri"],
+            "volumes": ["/private/config:/config", "/private/media:/media/frigate"],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            GENERATOR.generate(inventory, output, "entry_123", None)
+            compose = yaml.safe_load((output / "camera-host/docker-compose.yml").read_text())
+            self.assertEqual(compose["services"]["frigate"], inventory["frigate"]["service"])
+            import json
+            manifest = json.loads((output / "deployment-manifest.json").read_text())
+            self.assertEqual(manifest["images"]["frigate"], inventory["frigate"]["service"]["image"])
+
+    def test_rejects_unpinned_optional_frigate_image(self) -> None:
+        inventory = yaml.safe_load((ROOT / "config/inventory.example.yaml").read_text())
+        inventory["frigate"]["service"] = {"image": "ghcr.io/blakeblackshear/frigate:latest"}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "inventory.yaml"
+            path.write_text(yaml.safe_dump(inventory))
+            with self.assertRaises(SystemExit):
+                GENERATOR.read_inventory(path)
+
+    def test_manifest_does_not_include_itself_on_rerender(self) -> None:
+        import json
+        inventory = GENERATOR.read_inventory(ROOT / "config/inventory.example.yaml")
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            GENERATOR.generate(inventory, output, "entry_123", None)
+            GENERATOR.generate(inventory, output, "entry_123", None)
+            manifest = json.loads((output / "deployment-manifest.json").read_text())
+            self.assertNotIn("deployment-manifest.json", manifest["files"])
+
+    def test_spotlight_defaults_are_present_in_options(self) -> None:
+        import json
+        inventory = GENERATOR.read_inventory(ROOT / "config/inventory.example.yaml")
+        inventory["home_assistant"]["spotlight_defaults"] = {"camera_1": False}
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)
+            GENERATOR.generate(inventory, output, "entry_123", None)
+            options = json.loads((output / "home-assistant/options.json").read_text())
+            self.assertEqual(json.loads(options["spotlight_defaults"]), {"camera_1": False})
+
     def test_renders_working_battery_defaults_and_preserves_base_cameras(self) -> None:
         inventory = GENERATOR.read_inventory(ROOT / "config/inventory.example.yaml")
         with tempfile.TemporaryDirectory() as temporary:

@@ -18,3 +18,43 @@ Start from `inventory.example.yaml`, transfer every global Frigate setting into
 dimensions, FPS, and motion mask. Generate a patch, merge it against a private
 copy of the existing Frigate config, compare it with the working configuration,
 and validate before deployment.
+
+## Staged Home Assistant cutover
+
+The API sends a single motion and timeout webhook for every camera. Home
+Assistant permits only one owner for a webhook ID, so do not add a second
+automation with the same ID. During migration, keep the existing webhook
+automations as the sole receivers and replace their action branches with a
+mutually exclusive choice: for a migrated camera, fire the trusted Home
+Assistant event below; for every other camera, execute the original legacy
+MQTT/timer sequence. Use `motion_timeout` for the timeout webhook. The `serial`
+must be the mapped serial, including when the old package matched by IP; skip
+and alert if it cannot be resolved.
+
+```yaml
+event: arlo_frigate_bridge_migration
+event_data:
+  kind: motion
+  serial_number: "{{ serial }}"
+```
+
+Add only the migrated camera's serial-to-Frigate mapping in the bridge options.
+The bridge ignores events for unmapped cameras. Filter migrated cameras out of
+the legacy timer-finished and restart-safety MQTT actions as well, and cancel
+their legacy timers before cutover. Keep legacy hardware controls until the
+replacement entities and dashboard references have been verified.
+
+The existing status webhook also receives registration payloads. Preserve any
+existing status handling and fire the same event with `kind: registration` only
+when the payload has `registration` and identifies a migrated camera. This
+reapplies that camera's desired spotlight policy after registration. Do not
+forward ordinary status payloads as registrations.
+
+Back up the live Home Assistant configuration and API config before editing;
+validate the full Home Assistant configuration, load the changed automations,
+and verify which controller receives one camera's motion, timeout, restart and
+registration events. If a test fails, restore the backup and remove that
+camera's bridge mapping. Repeat for each camera. After all cameras are migrated,
+render with the real bridge entry ID and switch all four API webhook URLs to
+the generated bridge paths; remove the temporary routing and legacy packages
+only after all flows pass. Never deploy a `--bootstrap` render to production.

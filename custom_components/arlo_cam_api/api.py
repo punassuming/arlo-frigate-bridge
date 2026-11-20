@@ -72,28 +72,28 @@ class ArloCamApiClient:
             f"/device/{serial}/pirled",
             json={"enabled": enabled, "sensitivity": sensitivity},
         )
-        return bool(data.get("result"))
+        return isinstance(data, dict) and data.get("result") is True
 
     async def set_microphone(self, serial: str, enabled: bool) -> bool:
         data = await self._request(
             "POST", f"/device/{serial}/audiomic", json={"enabled": enabled}
         )
-        return bool(data.get("result"))
+        return isinstance(data, dict) and data.get("result") is True
 
     async def set_speaker(self, serial: str, enabled: bool) -> bool:
         data = await self._request(
             "POST", f"/device/{serial}/audiospeaker", json={"enabled": enabled}
         )
-        return bool(data.get("result"))
+        return isinstance(data, dict) and data.get("result") is True
 
     async def set_quality(self, serial: str, quality: str) -> bool:
         data = await self._request(
             "POST", f"/device/{serial}/quality", json={"quality": quality}
         )
-        return bool(data.get("result"))
+        return isinstance(data, dict) and data.get("result") is True
 
     async def register_set(self, serial: str, values: dict[str, Any]) -> bool:
         data = await self._request(
             "POST", f"/device/{serial}/registerset", json=values
         )
-        return bool(data.get("result"))
+        return isinstance(data, dict) and data.get("result") is True

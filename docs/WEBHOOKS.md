@@ -12,4 +12,5 @@ motion/timeout/status notifications and keeps audio/button notifications off.
 | Home Assistant or Frigate restart | Cancel timers and command every mapped camera off. |
 
 Unknown serials are ignored. Status and registration webhooks refresh cached
-state; they do not wake cameras.
+state. A known camera registration also reapplies its saved spotlight policy;
+this sends a camera command, with bounded retries, and may affect battery use.

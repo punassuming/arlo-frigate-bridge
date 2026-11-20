@@ -7,6 +7,8 @@ home_assistant:
   internal_url: http://home-assistant.local:8123
   motion_tail_seconds: 15
   max_active_seconds: 180
+  # Optional initial policies, only for cameras that have no saved choice.
+  spotlight_defaults: {}
 camera_host:
   bind_address: 192.0.2.10
   api_port: 5000
@@ -16,6 +18,16 @@ arlo_cam_api:
   video_quality_default: high
 frigate:
   mediamtx_host: camera-host.local
+  # Optional: a standard Compose service definition when Frigate shares the
+  # camera host. Choose real, existing config/media paths before deployment.
+  # service:
+  #   image: ghcr.io/blakeblackshear/frigate:0.17.0
+  #   container_name: frigate
+  #   restart: unless-stopped
+  #   shm_size: 512mb
+  #   devices: [/dev/dri:/dev/dri, /dev/accel/accel0:/dev/accel/accel0]
+  #   ports: ['8971:8971', '5001:5000']
+  #   volumes: ['/path/to/existing/config:/config', '/path/to/media:/media/frigate']
   mqtt:
     host: mqtt.local
     port: 1883

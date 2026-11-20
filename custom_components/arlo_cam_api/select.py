@@ -27,10 +27,10 @@ class ArloQualitySelect(ArloEntity, SelectEntity):
     def __init__(self, runtime: ArloRuntime, serial: str) -> None:
         super().__init__(runtime, serial)
         self._attr_unique_id = f"{serial}_video_quality"
-        self._current = "insane"
+        self._current: str | None = None
 
     @property
-    def current_option(self) -> str:
+    def current_option(self) -> str | None:
         return self._current
 
     async def async_select_option(self, option: str) -> None:

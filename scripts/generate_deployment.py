@@ -57,10 +57,14 @@ def read_inventory(path: Path) -> dict[str, Any]:
     version = _string(deployment.get("version"), "deployment.version")
     if not DEPLOYMENT_VERSION.fullmatch(version):
         _error("deployment.version must be a semantic version, for example 1.0.0")
-    for key in ("arlo_cam_api_image", "mediamtx_image"):
-        image = _string(deployment.get(key), f"deployment.{key}")
+    images = {key: deployment.get(key) for key in ("arlo_cam_api_image", "mediamtx_image")}
+    if "service" in frigate:
+        service = _mapping(frigate["service"], "frigate.service")
+        images["frigate.service.image"] = service.get("image")
+    for key, value in images.items():
+        image = _string(value, f"deployment.{key}" if key in deployment else key)
         if image.endswith(":latest") or (":" not in image and "@sha256:" not in image):
-            _error(f"deployment.{key} must be pinned to a tag or digest, never latest")
+            _error(f"{key} must be pinned to a tag or digest, never latest")
 
     url = _string(home_assistant.get("internal_url"), "home_assistant.internal_url").rstrip("/")
     parsed = urlsplit(url)
@@ -70,6 +74,9 @@ def read_inventory(path: Path) -> dict[str, Any]:
     max_active = int(home_assistant.get("max_active_seconds", 180))
     if motion_tail < 0 or max_active < 30 or max_active < motion_tail:
         _error("home_assistant timer values must be non-negative and max_active must cover the motion tail")
+    defaults = home_assistant.get("spotlight_defaults", {})
+    if not isinstance(defaults, dict) or any(not isinstance(k, str) or not isinstance(v, bool) for k, v in defaults.items()):
+        _error("home_assistant.spotlight_defaults must map camera IDs to booleans")
 
     for key in ("bind_address", "api_port"):
         _string(camera_host.get(key), f"camera_host.{key}")
@@ -163,6 +170,8 @@ def generate(inventory: dict[str, Any], output: Path, entry_id: str, frigate_bas
     write(output / "camera-host/mediamtx/mediamtx.yml", yaml_text(mediamtx), version)
 
     compose = {"services": {"arlo-cam-api": {"container_name": "arlo-cam-api", "image": deployment["arlo_cam_api_image"], "restart": "unless-stopped", "security_opt": ["apparmor=unconfined"], "ports": ["4000:4000/tcp", "4000:4000/udp", "4100:4100/tcp", "4100:4100/udp", f"{camera_host['bind_address']}:{camera_host['api_port']}:5000/tcp"], "volumes": ["./arlo-cam-api/config.yaml:/opt/arlo-cam-api/config.yaml:ro", "./arlo-cam-api/arlo.db:/opt/arlo-cam-api/arlo.db"]}, "mediamtx": {"container_name": "mediamtx", "image": deployment["mediamtx_image"], "restart": "unless-stopped", "security_opt": ["apparmor=unconfined"], "ports": ["8554:8554/tcp", "8554:8554/udp", "127.0.0.1:9997:9997/tcp"], "volumes": ["./mediamtx/mediamtx.yml:/mediamtx.yml:ro"]}}}
+    if "service" in inventory["frigate"]:
+        compose["services"]["frigate"] = inventory["frigate"]["service"]
     write(output / "camera-host/docker-compose.yml", yaml_text(compose), version)
 
     patch = frigate_patch(inventory)
@@ -170,10 +179,13 @@ def generate(inventory: dict[str, Any], output: Path, entry_id: str, frigate_bas
     if frigate_base is not None:
         apply_frigate_patch(frigate_base, patch, output / "frigate/config.yml", version)
 
-    options = {"mqtt_prefix": inventory["frigate"]["mqtt"]["topic_prefix"], "camera_map": json.dumps({camera["serial"]: camera["id"] for camera in inventory["cameras"]}, sort_keys=True), "motion_tail_seconds": int(home_assistant.get("motion_tail_seconds", 15)), "max_active_seconds": int(home_assistant.get("max_active_seconds", 180))}
+    options = {"mqtt_prefix": inventory["frigate"]["mqtt"]["topic_prefix"], "camera_map": json.dumps({camera["serial"]: camera["id"] for camera in inventory["cameras"]}, sort_keys=True), "spotlight_defaults": json.dumps(home_assistant.get("spotlight_defaults", {}), sort_keys=True), "motion_tail_seconds": int(home_assistant.get("motion_tail_seconds", 15)), "max_active_seconds": int(home_assistant.get("max_active_seconds", 180))}
     write(output / "home-assistant/options.json", json.dumps(options, indent=2) + "\n", version, header=False)
-    generated = sorted(path for path in output.rglob("*") if path.is_file())
-    manifest = {"deployment_version": version, "images": {"arlo_cam_api": deployment["arlo_cam_api_image"], "mediamtx": deployment["mediamtx_image"]}, "files": {str(path.relative_to(output)): hashlib.sha256(path.read_bytes()).hexdigest() for path in generated}}
+    generated = sorted(path for path in output.rglob("*") if path.is_file() and path != output / "deployment-manifest.json")
+    images = {"arlo_cam_api": deployment["arlo_cam_api_image"], "mediamtx": deployment["mediamtx_image"]}
+    if "service" in inventory["frigate"]:
+        images["frigate"] = inventory["frigate"]["service"]["image"]
+    manifest = {"deployment_version": version, "images": images, "files": {str(path.relative_to(output)): hashlib.sha256(path.read_bytes()).hexdigest() for path in generated}}
     write(output / "deployment-manifest.json", json.dumps(manifest, indent=2, sort_keys=True) + "\n", version, header=False)
 
 

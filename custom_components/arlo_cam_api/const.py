@@ -12,6 +12,7 @@ CONF_MQTT_PREFIX = "mqtt_prefix"
 CONF_CAMERA_MAP = "camera_map"
 CONF_MOTION_TAIL = "motion_tail_seconds"
 CONF_MAX_ACTIVE = "max_active_seconds"
+CONF_SPOTLIGHT_DEFAULTS = "spotlight_defaults"
 
 DEFAULT_BASE_URL = "http://arlo-cam-api.local:5000"
 DEFAULT_SCAN_INTERVAL = 300

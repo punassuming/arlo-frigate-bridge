@@ -18,6 +18,7 @@ from .const import (
     CONF_MOTION_TAIL,
     CONF_MQTT_PREFIX,
     CONF_SCAN_INTERVAL,
+    CONF_SPOTLIGHT_DEFAULTS,
     DEFAULT_BASE_URL,
     DEFAULT_MAX_ACTIVE,
     DEFAULT_MOTION_TAIL,
@@ -124,6 +125,12 @@ class ArloCamApiOptionsFlow(config_entries.OptionsFlow):
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
+                spotlight_defaults = json.loads(user_input[CONF_SPOTLIGHT_DEFAULTS])
+                if not isinstance(spotlight_defaults, dict) or any(not isinstance(k, str) or not isinstance(v, bool) for k, v in spotlight_defaults.items()):
+                    raise ValueError("invalid spotlight defaults")
+            except (json.JSONDecodeError, ValueError):
+                errors[CONF_SPOTLIGHT_DEFAULTS] = "invalid_json"
+            try:
                 camera_map = _parse_camera_map(user_input[CONF_CAMERA_MAP])
             except (json.JSONDecodeError, ValueError):
                 errors[CONF_CAMERA_MAP] = "invalid_json"
@@ -137,6 +144,7 @@ class ArloCamApiOptionsFlow(config_entries.OptionsFlow):
                 if not errors:
                     data = dict(user_input)
                     data[CONF_CAMERA_MAP] = json.dumps(camera_map, sort_keys=True)
+                    data[CONF_SPOTLIGHT_DEFAULTS] = json.dumps(spotlight_defaults, sort_keys=True)
                     data[CONF_MQTT_PREFIX] = mqtt_prefix
                     return self.async_create_entry(title="", data=data)
 
@@ -157,6 +165,7 @@ class ArloCamApiOptionsFlow(config_entries.OptionsFlow):
                         CONF_CAMERA_MAP,
                         default=options.get(CONF_CAMERA_MAP, "{}"),
                     ): str,
+                    vol.Required(CONF_SPOTLIGHT_DEFAULTS, default=options.get(CONF_SPOTLIGHT_DEFAULTS, "{}")): str,
                     vol.Required(
                         CONF_MOTION_TAIL,
                         default=options.get(CONF_MOTION_TAIL, DEFAULT_MOTION_TAIL),
