@@ -21,6 +21,21 @@ and validate before deployment.
 
 ## Staged Home Assistant cutover
 
+For the reference legacy package, prepare an offline candidate with:
+
+```sh
+python scripts/prepare_legacy_migration.py --source /private/arlo_frigate.yaml --output /private/arlo_frigate.migration.yaml
+```
+
+The script refuses to overwrite the source or an existing output. It adds one
+restored Home Assistant helper per camera (`input_boolean.<camera>_bridge_control`),
+exclusive motion/timeout branches, legacy timer/restart guards, and a
+registration relay. New helpers default off until enabled. Inspect the complete
+candidate against the actual package and validate it in Home Assistant before
+replacing anything. Set up the bridge mapping for one camera, cancel its legacy
+timer, then enable that camera's helper; switch it off for rollback. Do not map
+a camera until ready: bridge startup also commands mapped cameras off.
+
 The API sends a single motion and timeout webhook for every camera. Home
 Assistant permits only one owner for a webhook ID, so do not add a second
 automation with the same ID. During migration, keep the existing webhook
