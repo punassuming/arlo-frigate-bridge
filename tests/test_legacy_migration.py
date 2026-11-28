@@ -28,6 +28,7 @@ class LegacyMigrationTest(unittest.TestCase):
         self.assertEqual(len(result["input_boolean"]), 3)
         registration = automations["arlo_bridge_registration_relay"]
         self.assertIn("registration is defined", registration["conditions"][0]["value_template"])
+        self.assertFalse(registration["triggers"][0]["local_only"])
         dumped = module.yaml.dump(result, Dumper=module.Dumper, sort_keys=False)
         self.assertIn("!secret 'arlo_status_webhook_id'", dumped)
 

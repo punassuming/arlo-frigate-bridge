@@ -74,7 +74,9 @@ def prepare(package: dict) -> dict:
     package["automation"].append({
         "id": "arlo_bridge_registration_relay",
         "alias": "Arlo - Relay bridge registration",
-        "triggers": [{"trigger": "webhook", "webhook_id": Secret("arlo_status_webhook_id"), "allowed_methods": ["POST"], "local_only": True}],
+        # Match the existing legacy webhook policy: the reference deployment
+        # delivers through its external HA URL. The ID remains a HA secret.
+        "triggers": [{"trigger": "webhook", "webhook_id": Secret("arlo_status_webhook_id"), "allowed_methods": ["POST"], "local_only": False}],
         "variables": {
             "camera_by_serial": camera_by_serial,
             "serial": "{{ trigger.json.serial_number | default('', true) }}",

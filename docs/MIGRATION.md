@@ -35,6 +35,11 @@ candidate against the actual package and validate it in Home Assistant before
 replacing anything. Set up the bridge mapping for one camera, cancel its legacy
 timer, then enable that camera's helper; switch it off for rollback. Do not map
 a camera until ready: bridge startup also commands mapped cameras off.
+The registration relay retains the reference deployment's externally reachable
+webhook behavior because its API currently uses an external Home Assistant URL.
+The final bridge webhooks are local-only; first verify that the camera host can
+reach an internal Home Assistant URL with working TLS and that Home Assistant
+recognizes the request as local. Do not switch URLs until this has been tested.
 
 The API sends a single motion and timeout webhook for every camera. Home
 Assistant permits only one owner for a webhook ID, so do not add a second
