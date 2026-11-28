@@ -11,6 +11,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import ArloCamApiClient
 from .const import CONF_BASE_URL, DOMAIN, PLATFORMS, WEBHOOK_KINDS, WEBHOOK_LOCAL_ONLY
 from .coordinator import ArloCoordinator, ArloRuntime
+from .migration import MIGRATION_EVENT, handle_migration_event
 
 
 def webhook_id(entry_id: str, kind: str) -> str:
@@ -24,6 +25,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     runtime = ArloRuntime(hass, entry, client, coordinator)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = runtime
     await runtime.async_start()
+
+    async def handle_migration(event):
+        await handle_migration_event(runtime, event.data)
+
+    entry.async_on_unload(hass.bus.async_listen(MIGRATION_EVENT, handle_migration))
 
     async def handle(kind: str, request: web.Request) -> web.Response:
         try:
@@ -47,6 +53,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 # never contacts or wakes the physical camera.
                 await coordinator.async_request_refresh()
         elif kind == "registration":
+            if serial and serial in runtime.configured_serials:
+                runtime.spotlight.schedule(serial)
+                runtime.night_vision.schedule(serial)
             await coordinator.async_request_refresh()
         return web.Response(status=200)
 
@@ -54,7 +63,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         webhook.async_register(
             hass,
             DOMAIN,
-            f"Arlo Cam API {kind}",
+            f"Arlo Frigate Bridge {kind}",
             webhook_id(entry.entry_id, kind),
             lambda _hass, _webhook_id, request, kind=kind: handle(kind, request),
             local_only=WEBHOOK_LOCAL_ONLY,

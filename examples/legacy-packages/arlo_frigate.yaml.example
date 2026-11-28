@@ -1,0 +1,276 @@
+timer:
+  arlo_gate_stream:
+    name: Arlo Gate Stream
+    duration: "00:03:00"
+    restore: true
+
+  arlo_garage_stream:
+    name: Arlo Garage Stream
+    duration: "00:03:00"
+    restore: true
+
+  arlo_porch_stream:
+    name: Arlo Porch Stream
+    duration: "00:03:00"
+    restore: true
+
+automation:
+  ###########################################################################
+  # PIR motion webhook:
+  #   - Determine camera from serial number.
+  #   - Fall back to IP address while gate/garage serials are unknown.
+  #   - Enable the complete Frigate camera.
+  #   - Start/restart a three-minute hard safety timer.
+  ###########################################################################
+
+  - id: arlo_frigate_motion_start
+    alias: Arlo - Start Frigate on motion
+    description: Enable the matching Frigate camera after Arlo PIR motion.
+
+    trace:
+      stored_traces: 30
+
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret arlo_motion_webhook_id
+        allowed_methods:
+          - POST
+        local_only: false
+
+    variables:
+      serial: >-
+        {% set j = trigger.get('json', {}) if trigger is defined else {} %}
+        {% set d = trigger.get('data', {}) if trigger is defined else {} %}
+        {% set p = j if j is mapping and j else d %}
+        {{ p.get('serial_number', '') if p is mapping else '' }}
+
+      camera_ip: >-
+        {% set j = trigger.get('json', {}) if trigger is defined else {} %}
+        {% set d = trigger.get('data', {}) if trigger is defined else {} %}
+        {% set p = j if j is mapping and j else d %}
+        {{ p.get('ip', '') if p is mapping else '' }}
+
+      camera_by_serial:
+        "CAMERA_3_SERIAL": arlo_porch
+        "CAMERA_1_SERIAL": arlo_gate
+        "CAMERA_2_SERIAL": arlo_garage
+
+      camera_by_ip:
+        "CAMERA_1_IP": arlo_gate
+        "CAMERA_2_IP": arlo_garage
+        "CAMERA_3_IP": arlo_porch
+
+      camera: >-
+        {% set serial_match = camera_by_serial.get(serial, '') %}
+        {{ serial_match if serial_match else camera_by_ip.get(camera_ip, '') }}
+
+      timer_entity: >-
+        {{ 'timer.' ~ camera ~ '_stream' if camera else '' }}
+
+    actions:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ camera != '' }}"
+
+            sequence:
+              - action: mqtt.publish
+                data:
+                  topic: "frigate/{{ camera }}/enabled/set"
+                  payload: "ON"
+                  qos: 1
+                  retain: false
+
+              - action: timer.start
+                target:
+                  entity_id: "{{ timer_entity }}"
+                data:
+                  duration: "00:03:00"
+
+        default:
+          - action: persistent_notification.create
+            data:
+              title: Unmapped Arlo motion webhook
+              message: >-
+                No camera mapping was found.
+
+                Serial: {{ serial }}
+                IP: {{ camera_ip }}
+                Webhook: {{
+                  trigger.get('webhook_id', 'manual')
+                  if trigger is defined else 'manual'
+                }}
+
+    mode: parallel
+    max: 20
+
+  ###########################################################################
+  # Motion-timeout webhook:
+  #   - Arlo says its PIR motion cycle ended.
+  #   - Replace the safety timer with a 30-second tail.
+  #   - Subsequent motion resets the timer back to three minutes.
+  ###########################################################################
+
+  - id: arlo_frigate_motion_timeout
+    alias: Arlo - Schedule Frigate shutdown
+    description: Disable Frigate 30 seconds after Arlo motion ends.
+
+    trace:
+      stored_traces: 30
+
+    triggers:
+      - trigger: webhook
+        webhook_id: !secret arlo_timeout_webhook_id
+        allowed_methods:
+          - POST
+        local_only: false
+
+    variables:
+      serial: >-
+        {% set j = trigger.get('json', {}) if trigger is defined else {} %}
+        {% set d = trigger.get('data', {}) if trigger is defined else {} %}
+        {% set p = j if j is mapping and j else d %}
+        {{ p.get('serial_number', '') if p is mapping else '' }}
+
+      camera_ip: >-
+        {% set j = trigger.get('json', {}) if trigger is defined else {} %}
+        {% set d = trigger.get('data', {}) if trigger is defined else {} %}
+        {% set p = j if j is mapping and j else d %}
+        {{ p.get('ip', '') if p is mapping else '' }}
+
+      camera_by_serial:
+        "CAMERA_3_SERIAL": arlo_porch
+        "CAMERA_1_SERIAL": arlo_gate
+        "CAMERA_2_SERIAL": arlo_garage
+
+      camera_by_ip:
+        "CAMERA_1_IP": arlo_gate
+        "CAMERA_2_IP": arlo_garage
+        "CAMERA_3_IP": arlo_porch
+
+      camera: >-
+        {% set serial_match = camera_by_serial.get(serial, '') %}
+        {{ serial_match if serial_match else camera_by_ip.get(camera_ip, '') }}
+
+      timer_entity: >-
+        {{ 'timer.' ~ camera ~ '_stream' if camera else '' }}
+
+    actions:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ camera != '' }}"
+
+            sequence:
+              - action: timer.start
+                target:
+                  entity_id: "{{ timer_entity }}"
+                data:
+                  duration: "00:00:30"
+
+        default:
+          - action: persistent_notification.create
+            data:
+              title: Unmapped Arlo timeout webhook
+              message: >-
+                No camera mapping was found.
+
+                Serial: {{ serial }}
+                IP: {{ camera_ip }}
+
+    mode: parallel
+    max: 20
+
+  ###########################################################################
+  # Timer completion:
+  #   - Disable the complete Frigate camera.
+  #   - Retain OFF as the battery-safe broker state.
+  ###########################################################################
+
+  - id: arlo_frigate_timer_finished
+    alias: Arlo - Stop Frigate after timer
+    description: Disable the corresponding Frigate camera when its timer ends.
+
+    trace:
+      stored_traces: 30
+
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+
+    variables:
+      timer_entity: >-
+        {{ trigger.event.data.entity_id | default('', true) }}
+
+      camera_by_timer:
+        timer.arlo_gate_stream: arlo_gate
+        timer.arlo_garage_stream: arlo_garage
+        timer.arlo_porch_stream: arlo_porch
+
+      camera: "{{ camera_by_timer.get(timer_entity, '') }}"
+
+    actions:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ camera != '' }}"
+
+            sequence:
+              - action: mqtt.publish
+                data:
+                  topic: "frigate/{{ camera }}/enabled/set"
+                  payload: "OFF"
+                  qos: 1
+                  retain: true
+
+    mode: parallel
+    max: 20
+
+  ###########################################################################
+  # Restart protection:
+  #   - Frigate runtime enable/disable state is not treated as persistent.
+  #   - Publish retained OFF whenever HA starts or Frigate reports online.
+  ###########################################################################
+
+  - id: arlo_frigate_restart_safety
+    alias: Arlo - Battery-safe restart state
+    description: Disable all battery cameras after HA or Frigate restarts.
+
+    trace:
+      stored_traces: 20
+
+    triggers:
+      - trigger: homeassistant
+        event: start
+        id: home_assistant_start
+
+      - trigger: mqtt
+        topic: frigate/available
+        payload: online
+        id: frigate_online
+
+    actions:
+      - delay: "00:00:10"
+
+      - repeat:
+          for_each:
+            - arlo_gate
+            - arlo_garage
+            - arlo_porch
+
+          sequence:
+            - action: mqtt.publish
+              data:
+                topic: "frigate/{{ repeat.item }}/enabled/set"
+                payload: "OFF"
+                qos: 1
+                retain: true
+
+      - action: timer.cancel
+        target:
+          entity_id:
+            - timer.arlo_gate_stream
+            - timer.arlo_garage_stream
+            - timer.arlo_porch_stream
+
+    mode: restart

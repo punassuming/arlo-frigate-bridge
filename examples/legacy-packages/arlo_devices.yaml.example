@@ -1,0 +1,947 @@
+###############################################################################
+# ARLO CAMERA HARDWARE INTEGRATION
+#
+# Companion devices for the existing Frigate cameras:
+#
+#   arlo_gate
+#   arlo_garage
+#   arlo_porch
+#
+# The GET endpoint reads arlo-cam-api's cached status. It does not directly
+# contact or wake the physical camera.
+###############################################################################
+
+
+###############################################################################
+# ARLO REST API
+###############################################################################
+
+rest_command:
+  arlo_get_cached_status:
+    url: "http://FRIGATE_HOST:5000/device/{{ serial }}"
+    method: GET
+    timeout: 10
+
+  arlo_set_arm_state:
+    url: "http://FRIGATE_HOST:5000/device/{{ serial }}/arm"
+    method: POST
+    content_type: "application/json"
+    payload: >-
+      {{
+        {
+          "PIRTargetState": target_state,
+          "PIRStartSensitivity": sensitivity | default(80) | int,
+          "PIRAction": "Stream",
+          "VideoMotionEstimationEnable": false,
+          "AudioTargetState": "Disarmed"
+        } | to_json
+      }}
+    timeout: 10
+
+  arlo_set_motion_spotlight:
+    url: "http://ARLO_API_HOST:5000/device/{{ serial }}/registerset"
+    method: POST
+    content_type: "application/json"
+    payload: >-
+      {{
+        {
+          "NightModeLightSourceAlert": 1 if enabled | bool else 0,
+          "NightVisionMode": true,
+          "PIRAction": "Stream+Spotlight" if enabled | bool else "Stream"
+        } | to_json
+      }}
+    timeout: 10
+
+  arlo_set_pir_led:
+    url: "http://FRIGATE_HOST:5000/device/{{ serial }}/pirled"
+    method: POST
+    content_type: "application/json"
+    payload: >-
+      {{
+        {
+          "enabled": enabled | bool,
+          "sensitivity": sensitivity | default(80) | int
+        } | to_json
+      }}
+    timeout: 10
+
+  arlo_set_quality:
+    url: "http://FRIGATE_HOST:5000/device/{{ serial }}/quality"
+    method: POST
+    content_type: "application/json"
+    payload: >-
+      {{
+        {
+          "quality": quality
+        } | to_json
+      }}
+    timeout: 10
+
+
+###############################################################################
+# STATUS REFRESH SCRIPT
+#
+# Reads cached JSON from arlo-cam-api and republishes it to MQTT.
+###############################################################################
+
+script:
+  arlo_refresh_status:
+    alias: Arlo - Refresh cached camera status
+    description: Read cached camera status from arlo-cam-api and publish to MQTT.
+
+    mode: parallel
+    max: 10
+
+    fields:
+      camera:
+        description: Frigate/Arlo camera name
+        example: arlo_porch
+
+      serial:
+        description: Arlo camera serial number
+        example: CAMERA_3_SERIAL
+
+    sequence:
+      - action: rest_command.arlo_get_cached_status
+        data:
+          serial: "{{ serial }}"
+        response_variable: arlo_response
+
+      - variables:
+          status_body: >-
+            {{
+              arlo_response.content
+              if arlo_response.content is mapping
+              else (arlo_response.content | from_json)
+            }}
+
+      - if:
+          - condition: template
+            value_template: >-
+              {{
+                arlo_response.status == 200
+                and status_body is mapping
+                and status_body | length > 0
+              }}
+
+        then:
+          - action: mqtt.publish
+            data:
+              topic: "arlo/{{ camera }}/status"
+              payload: "{{ status_body | to_json }}"
+              qos: 1
+              retain: true
+
+
+###############################################################################
+# MQTT ENTITIES
+#
+# Each camera is represented as its own Arlo hardware device.
+###############################################################################
+
+mqtt:
+
+  ###########################################################################
+  # SENSORS
+  ###########################################################################
+
+  sensor:
+
+    # -----------------------------------------------------------------------
+    # GATE
+    # -----------------------------------------------------------------------
+
+    - name: Battery
+      unique_id: arlo_gate_battery
+      default_entity_id: sensor.arlo_gate_battery
+      state_topic: arlo/arlo_gate/status
+      value_template: "{{ value_json.get('BatPercent', none) }}"
+      json_attributes_topic: arlo/arlo_gate/status
+      device_class: battery
+      state_class: measurement
+      unit_of_measurement: "%"
+      suggested_display_precision: 0
+
+      device: &arlo_gate_device
+        identifiers:
+          - "arlo_hardware_CAMERA_1_SERIAL"
+        name: Arlo Gate Hardware
+        manufacturer: Arlo
+        model: Arlo Camera
+        serial_number: "CAMERA_1_SERIAL"
+        suggested_area: Gate
+        configuration_url: >-
+          http://FRIGATE_HOST:5000/device/CAMERA_1_SERIAL
+
+    - name: Battery Voltage
+      unique_id: arlo_gate_battery_voltage
+      default_entity_id: sensor.arlo_gate_battery_voltage
+      state_topic: arlo/arlo_gate/status
+      value_template: "{{ value_json.get('Bat1Volt', none) }}"
+      device_class: voltage
+      state_class: measurement
+      unit_of_measurement: V
+      suggested_display_precision: 3
+      device: *arlo_gate_device
+
+    - name: Temperature
+      unique_id: arlo_gate_temperature
+      default_entity_id: sensor.arlo_gate_temperature
+      state_topic: arlo/arlo_gate/status
+      value_template: "{{ value_json.get('Temperature', none) }}"
+      device_class: temperature
+      state_class: measurement
+      unit_of_measurement: "°C"
+      suggested_display_precision: 0
+      device: *arlo_gate_device
+
+    - name: WiFi RSSI
+      unique_id: arlo_gate_wifi_rssi
+      default_entity_id: sensor.arlo_gate_wifi_rssi
+      state_topic: arlo/arlo_gate/status
+      value_template: "{{ value_json.get('WifiRSSI', none) }}"
+      device_class: signal_strength
+      state_class: measurement
+      unit_of_measurement: dBm
+      suggested_display_precision: 0
+      device: *arlo_gate_device
+
+
+    # -----------------------------------------------------------------------
+    # GARAGE
+    # -----------------------------------------------------------------------
+
+    - name: Battery
+      unique_id: arlo_garage_battery
+      default_entity_id: sensor.arlo_garage_battery
+      state_topic: arlo/arlo_garage/status
+      value_template: "{{ value_json.get('BatPercent', none) }}"
+      json_attributes_topic: arlo/arlo_garage/status
+      device_class: battery
+      state_class: measurement
+      unit_of_measurement: "%"
+      suggested_display_precision: 0
+
+      device: &arlo_garage_device
+        identifiers:
+          - "arlo_hardware_CAMERA_2_SERIAL"
+        name: Arlo Garage Hardware
+        manufacturer: Arlo
+        model: Arlo Camera
+        serial_number: "CAMERA_2_SERIAL"
+        suggested_area: Garage
+        configuration_url: >-
+          http://FRIGATE_HOST:5000/device/CAMERA_2_SERIAL
+
+    - name: Battery Voltage
+      unique_id: arlo_garage_battery_voltage
+      default_entity_id: sensor.arlo_garage_battery_voltage
+      state_topic: arlo/arlo_garage/status
+      value_template: "{{ value_json.get('Bat1Volt', none) }}"
+      device_class: voltage
+      state_class: measurement
+      unit_of_measurement: V
+      suggested_display_precision: 3
+      device: *arlo_garage_device
+
+    - name: Temperature
+      unique_id: arlo_garage_temperature
+      default_entity_id: sensor.arlo_garage_temperature
+      state_topic: arlo/arlo_garage/status
+      value_template: "{{ value_json.get('Temperature', none) }}"
+      device_class: temperature
+      state_class: measurement
+      unit_of_measurement: "°C"
+      suggested_display_precision: 0
+      device: *arlo_garage_device
+
+    - name: WiFi RSSI
+      unique_id: arlo_garage_wifi_rssi
+      default_entity_id: sensor.arlo_garage_wifi_rssi
+      state_topic: arlo/arlo_garage/status
+      value_template: "{{ value_json.get('WifiRSSI', none) }}"
+      device_class: signal_strength
+      state_class: measurement
+      unit_of_measurement: dBm
+      suggested_display_precision: 0
+      device: *arlo_garage_device
+
+
+    # -----------------------------------------------------------------------
+    # PORCH
+    # -----------------------------------------------------------------------
+
+    - name: Battery
+      unique_id: arlo_porch_battery
+      default_entity_id: sensor.arlo_porch_battery
+      state_topic: arlo/arlo_porch/status
+      value_template: "{{ value_json.get('BatPercent', none) }}"
+      json_attributes_topic: arlo/arlo_porch/status
+      device_class: battery
+      state_class: measurement
+      unit_of_measurement: "%"
+      suggested_display_precision: 0
+
+      device: &arlo_porch_device
+        identifiers:
+          - "arlo_hardware_CAMERA_3_SERIAL"
+        name: Arlo Porch Hardware
+        manufacturer: Arlo
+        model: VMC4041PB
+        serial_number: CAMERA_3_SERIAL
+        hw_version: H4
+        suggested_area: Porch
+        configuration_url: >-
+          http://FRIGATE_HOST:5000/device/CAMERA_3_SERIAL
+
+    - name: Battery Voltage
+      unique_id: arlo_porch_battery_voltage
+      default_entity_id: sensor.arlo_porch_battery_voltage
+      state_topic: arlo/arlo_porch/status
+      value_template: "{{ value_json.get('Bat1Volt', none) }}"
+      device_class: voltage
+      state_class: measurement
+      unit_of_measurement: V
+      suggested_display_precision: 3
+      device: *arlo_porch_device
+
+    - name: Temperature
+      unique_id: arlo_porch_temperature
+      default_entity_id: sensor.arlo_porch_temperature
+      state_topic: arlo/arlo_porch/status
+      value_template: "{{ value_json.get('Temperature', none) }}"
+      device_class: temperature
+      state_class: measurement
+      unit_of_measurement: "°C"
+      suggested_display_precision: 0
+      device: *arlo_porch_device
+
+    - name: WiFi RSSI
+      unique_id: arlo_porch_wifi_rssi
+      default_entity_id: sensor.arlo_porch_wifi_rssi
+      state_topic: arlo/arlo_porch/status
+      value_template: "{{ value_json.get('WifiRSSI', none) }}"
+      device_class: signal_strength
+      state_class: measurement
+      unit_of_measurement: dBm
+      suggested_display_precision: 0
+      device: *arlo_porch_device
+
+
+  ###########################################################################
+  # BINARY SENSORS
+  ###########################################################################
+
+  binary_sensor:
+
+    # -----------------------------------------------------------------------
+    # GATE
+    # -----------------------------------------------------------------------
+
+    - name: Charging
+      unique_id: arlo_gate_charging
+      default_entity_id: binary_sensor.arlo_gate_charging
+      state_topic: arlo/arlo_gate/status
+      value_template: >-
+        {{ 'ON' if value_json.get('ChargingState', 'Off') == 'On' else 'OFF' }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      device_class: battery_charging
+      device: *arlo_gate_device
+
+    - name: Critical Battery
+      unique_id: arlo_gate_critical_battery
+      default_entity_id: binary_sensor.arlo_gate_critical_battery
+      state_topic: arlo/arlo_gate/status
+      value_template: >-
+        {{
+          'ON'
+          if value_json.get('CriticalBatStatus', 0) | int > 0
+          else 'OFF'
+        }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      device_class: problem
+      device: *arlo_gate_device
+
+    - name: Spotlight
+      unique_id: arlo_gate_spotlight
+      default_entity_id: binary_sensor.arlo_gate_spotlight
+      state_topic: arlo/arlo_gate/status
+      value_template: >-
+        {{ 'ON' if value_json.get('SpotlightEnabled', false) | bool else 'OFF' }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      icon: mdi:spotlight-beam
+      device: *arlo_gate_device
+
+    - name: Infrared LEDs
+      unique_id: arlo_gate_infrared_leds
+      default_entity_id: binary_sensor.arlo_gate_infrared_leds
+      state_topic: arlo/arlo_gate/status
+      value_template: >-
+        {{ 'ON' if value_json.get('IRLEDsOn', 0) | int > 0 else 'OFF' }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      icon: mdi:weather-night
+      device: *arlo_gate_device
+
+
+    # -----------------------------------------------------------------------
+    # GARAGE
+    # -----------------------------------------------------------------------
+
+    - name: Charging
+      unique_id: arlo_garage_charging
+      default_entity_id: binary_sensor.arlo_garage_charging
+      state_topic: arlo/arlo_garage/status
+      value_template: >-
+        {{ 'ON' if value_json.get('ChargingState', 'Off') == 'On' else 'OFF' }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      device_class: battery_charging
+      device: *arlo_garage_device
+
+    - name: Critical Battery
+      unique_id: arlo_garage_critical_battery
+      default_entity_id: binary_sensor.arlo_garage_critical_battery
+      state_topic: arlo/arlo_garage/status
+      value_template: >-
+        {{
+          'ON'
+          if value_json.get('CriticalBatStatus', 0) | int > 0
+          else 'OFF'
+        }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      device_class: problem
+      device: *arlo_garage_device
+
+    - name: Spotlight
+      unique_id: arlo_garage_spotlight
+      default_entity_id: binary_sensor.arlo_garage_spotlight
+      state_topic: arlo/arlo_garage/status
+      value_template: >-
+        {{ 'ON' if value_json.get('SpotlightEnabled', false) | bool else 'OFF' }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      icon: mdi:spotlight-beam
+      device: *arlo_garage_device
+
+    - name: Infrared LEDs
+      unique_id: arlo_garage_infrared_leds
+      default_entity_id: binary_sensor.arlo_garage_infrared_leds
+      state_topic: arlo/arlo_garage/status
+      value_template: >-
+        {{ 'ON' if value_json.get('IRLEDsOn', 0) | int > 0 else 'OFF' }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      icon: mdi:weather-night
+      device: *arlo_garage_device
+
+
+    # -----------------------------------------------------------------------
+    # PORCH
+    # -----------------------------------------------------------------------
+
+    - name: Charging
+      unique_id: arlo_porch_charging
+      default_entity_id: binary_sensor.arlo_porch_charging
+      state_topic: arlo/arlo_porch/status
+      value_template: >-
+        {{ 'ON' if value_json.get('ChargingState', 'Off') == 'On' else 'OFF' }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      device_class: battery_charging
+      device: *arlo_porch_device
+
+    - name: Critical Battery
+      unique_id: arlo_porch_critical_battery
+      default_entity_id: binary_sensor.arlo_porch_critical_battery
+      state_topic: arlo/arlo_porch/status
+      value_template: >-
+        {{
+          'ON'
+          if value_json.get('CriticalBatStatus', 0) | int > 0
+          else 'OFF'
+        }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      device_class: problem
+      device: *arlo_porch_device
+
+    - name: Spotlight
+      unique_id: arlo_porch_spotlight
+      default_entity_id: binary_sensor.arlo_porch_spotlight
+      state_topic: arlo/arlo_porch/status
+      value_template: >-
+        {{ 'ON' if value_json.get('SpotlightEnabled', false) | bool else 'OFF' }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      icon: mdi:spotlight-beam
+      device: *arlo_porch_device
+
+    - name: Infrared LEDs
+      unique_id: arlo_porch_infrared_leds
+      default_entity_id: binary_sensor.arlo_porch_infrared_leds
+      state_topic: arlo/arlo_porch/status
+      value_template: >-
+        {{ 'ON' if value_json.get('IRLEDsOn', 0) | int > 0 else 'OFF' }}
+      payload_on: "ON"
+      payload_off: "OFF"
+      icon: mdi:weather-night
+      device: *arlo_porch_device
+
+
+  ###########################################################################
+  # SWITCHES
+  #
+  # These use state topics so Home Assistant remembers the most recent
+  # successfully accepted command.
+  ###########################################################################
+
+  switch:
+
+    # -----------------------------------------------------------------------
+    # GATE
+    # -----------------------------------------------------------------------
+
+    - name: Motion Armed
+      unique_id: arlo_gate_motion_armed
+      default_entity_id: switch.arlo_gate_motion_armed
+      state_topic: arlo/arlo_gate/motion_armed/state
+      command_topic: arlo/arlo_gate/motion_armed/set
+      payload_on: "ON"
+      payload_off: "OFF"
+      optimistic: false
+      qos: 1
+      retain: false
+      icon: mdi:motion-sensor
+      entity_category: config
+      device: *arlo_gate_device
+
+    - name: PIR Indicator LED
+      unique_id: arlo_gate_pir_indicator_led
+      default_entity_id: switch.arlo_gate_pir_indicator_led
+      state_topic: arlo/arlo_gate/pir_led/state
+      command_topic: arlo/arlo_gate/pir_led/set
+      payload_on: "ON"
+      payload_off: "OFF"
+      optimistic: false
+      qos: 1
+      retain: false
+      icon: mdi:led-on
+      entity_category: config
+      device: *arlo_gate_device
+
+
+    # -----------------------------------------------------------------------
+    # GARAGE
+    # -----------------------------------------------------------------------
+
+    - name: Motion Armed
+      unique_id: arlo_garage_motion_armed
+      default_entity_id: switch.arlo_garage_motion_armed
+      state_topic: arlo/arlo_garage/motion_armed/state
+      command_topic: arlo/arlo_garage/motion_armed/set
+      payload_on: "ON"
+      payload_off: "OFF"
+      optimistic: false
+      qos: 1
+      retain: false
+      icon: mdi:motion-sensor
+      entity_category: config
+      device: *arlo_garage_device
+
+    - name: PIR Indicator LED
+      unique_id: arlo_garage_pir_indicator_led
+      default_entity_id: switch.arlo_garage_pir_indicator_led
+      state_topic: arlo/arlo_garage/pir_led/state
+      command_topic: arlo/arlo_garage/pir_led/set
+      payload_on: "ON"
+      payload_off: "OFF"
+      optimistic: false
+      qos: 1
+      retain: false
+      icon: mdi:led-on
+      entity_category: config
+      device: *arlo_garage_device
+
+
+    # -----------------------------------------------------------------------
+    # PORCH
+    # -----------------------------------------------------------------------
+
+    - name: Motion Armed
+      unique_id: arlo_porch_motion_armed
+      default_entity_id: switch.arlo_porch_motion_armed
+      state_topic: arlo/arlo_porch/motion_armed/state
+      command_topic: arlo/arlo_porch/motion_armed/set
+      payload_on: "ON"
+      payload_off: "OFF"
+      optimistic: false
+      qos: 1
+      retain: false
+      icon: mdi:motion-sensor
+      entity_category: config
+      device: *arlo_porch_device
+
+    - name: PIR Indicator LED
+      unique_id: arlo_porch_pir_indicator_led
+      default_entity_id: switch.arlo_porch_pir_indicator_led
+      state_topic: arlo/arlo_porch/pir_led/state
+      command_topic: arlo/arlo_porch/pir_led/set
+      payload_on: "ON"
+      payload_off: "OFF"
+      optimistic: false
+      qos: 1
+      retain: false
+      icon: mdi:led-on
+      entity_category: config
+      device: *arlo_porch_device
+
+
+  ###########################################################################
+  # VIDEO QUALITY
+  ###########################################################################
+
+  select:
+
+    - name: Video Quality
+      unique_id: arlo_gate_video_quality
+      default_entity_id: select.arlo_gate_video_quality
+      state_topic: arlo/arlo_gate/quality/state
+      command_topic: arlo/arlo_gate/quality/set
+      options:
+        - low
+        - medium
+        - high
+        - subscription
+        - insane
+      optimistic: false
+      qos: 1
+      retain: false
+      icon: mdi:video-high-definition
+      entity_category: config
+      device: *arlo_gate_device
+
+    - name: Video Quality
+      unique_id: arlo_garage_video_quality
+      default_entity_id: select.arlo_garage_video_quality
+      state_topic: arlo/arlo_garage/quality/state
+      command_topic: arlo/arlo_garage/quality/set
+      options:
+        - low
+        - medium
+        - high
+        - subscription
+        - insane
+      optimistic: false
+      qos: 1
+      retain: false
+      icon: mdi:video-high-definition
+      entity_category: config
+      device: *arlo_garage_device
+
+    - name: Video Quality
+      unique_id: arlo_porch_video_quality
+      default_entity_id: select.arlo_porch_video_quality
+      state_topic: arlo/arlo_porch/quality/state
+      command_topic: arlo/arlo_porch/quality/set
+      options:
+        - low
+        - medium
+        - high
+        - subscription
+        - insane
+      optimistic: false
+      qos: 1
+      retain: false
+      icon: mdi:video-high-definition
+      entity_category: config
+      device: *arlo_porch_device
+
+
+  ###########################################################################
+  # MANUAL REFRESH BUTTONS
+  ###########################################################################
+
+  button:
+
+    - name: Refresh Status
+      unique_id: arlo_gate_refresh_status
+      default_entity_id: button.arlo_gate_refresh_status
+      command_topic: arlo/arlo_gate/refresh/set
+      payload_press: "PRESS"
+      qos: 1
+      retain: false
+      icon: mdi:refresh
+      entity_category: diagnostic
+      device: *arlo_gate_device
+
+    - name: Refresh Status
+      unique_id: arlo_garage_refresh_status
+      default_entity_id: button.arlo_garage_refresh_status
+      command_topic: arlo/arlo_garage/refresh/set
+      payload_press: "PRESS"
+      qos: 1
+      retain: false
+      icon: mdi:refresh
+      entity_category: diagnostic
+      device: *arlo_garage_device
+
+    - name: Refresh Status
+      unique_id: arlo_porch_refresh_status
+      default_entity_id: button.arlo_porch_refresh_status
+      command_topic: arlo/arlo_porch/refresh/set
+      payload_press: "PRESS"
+      qos: 1
+      retain: false
+      icon: mdi:refresh
+      entity_category: diagnostic
+      device: *arlo_porch_device
+
+
+###############################################################################
+# AUTOMATIONS
+###############################################################################
+
+automation:
+
+  ###########################################################################
+  # PERIODICALLY READ CACHED CAMERA STATUS
+  #
+  # This only calls arlo-cam-api's local cache.
+  ###########################################################################
+
+  - id: arlo_refresh_all_cached_status
+    alias: Arlo - Refresh all cached camera status
+    description: Publish cached Arlo status to MQTT every five minutes.
+
+    triggers:
+      - trigger: homeassistant
+        event: start
+
+      - trigger: time_pattern
+        minutes: "/5"
+
+      - trigger: mqtt
+        topic: homeassistant/status
+        payload: online
+
+    actions:
+      - delay:
+          seconds: >-
+            {{ 10 if trigger.platform == 'homeassistant' else 0 }}
+
+      - parallel:
+          - action: script.arlo_refresh_status
+            data:
+              camera: arlo_gate
+              serial: CAMERA_1_SERIAL
+
+          - action: script.arlo_refresh_status
+            data:
+              camera: arlo_garage
+              serial: CAMERA_2_SERIAL
+
+          - action: script.arlo_refresh_status
+            data:
+              camera: arlo_porch
+              serial: CAMERA_3_SERIAL
+
+    mode: restart
+
+
+  ###########################################################################
+  # HANDLE ARLO HARDWARE COMMAND TOPICS
+  ###########################################################################
+
+  - id: arlo_hardware_mqtt_commands
+    alias: Arlo - Process hardware commands
+    description: Convert Home Assistant MQTT controls into arlo-cam-api calls.
+
+    trace:
+      stored_traces: 30
+
+    triggers:
+      - trigger: mqtt
+        topic: arlo/+/motion_armed/set
+        id: motion_armed
+
+      - trigger: mqtt
+        topic: arlo/+/pir_led/set
+        id: pir_led
+
+      - trigger: mqtt
+        topic: arlo/+/quality/set
+        id: quality
+
+      - trigger: mqtt
+        topic: arlo/+/refresh/set
+        id: refresh
+
+    variables:
+      camera: "{{ trigger.topic.split('/')[1] }}"
+
+      serial_by_camera:
+        arlo_gate: CAMERA_1_SERIAL
+        arlo_garage: CAMERA_2_SERIAL
+        arlo_porch: CAMERA_3_SERIAL
+
+      serial: "{{ serial_by_camera.get(camera, '') }}"
+
+    conditions:
+      - condition: template
+        value_template: "{{ serial != '' }}"
+
+    actions:
+      - choose:
+
+          #####################################################################
+          # MOTION ARM/DISARM
+          #####################################################################
+
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.id == 'motion_armed' }}"
+
+            sequence:
+              - action: rest_command.arlo_set_arm_state
+                data:
+                  serial: "{{ serial }}"
+                  target_state: >-
+                    {{ 'Armed' if trigger.payload | upper == 'ON' else 'Disarmed' }}
+                  sensitivity: 80
+                response_variable: command_response
+
+              - variables:
+                  result_body: >-
+                    {{
+                      command_response.content
+                      if command_response.content is mapping
+                      else (command_response.content | from_json)
+                    }}
+
+              - if:
+                  - condition: template
+                    value_template: >-
+                      {{
+                        command_response.status == 200
+                        and result_body is mapping
+                        and (result_body.get('result', false) | bool)
+                      }}
+
+                then:
+                  - action: mqtt.publish
+                    data:
+                      topic: "arlo/{{ camera }}/motion_armed/state"
+                      payload: "{{ trigger.payload | upper }}"
+                      qos: 1
+                      retain: true
+
+
+          #####################################################################
+          # PIR INDICATOR LED
+          #####################################################################
+
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.id == 'pir_led' }}"
+
+            sequence:
+              - action: rest_command.arlo_set_pir_led
+                data:
+                  serial: "{{ serial }}"
+                  enabled: "{{ trigger.payload | upper == 'ON' }}"
+                  sensitivity: 80
+                response_variable: command_response
+
+              - variables:
+                  result_body: >-
+                    {{
+                      command_response.content
+                      if command_response.content is mapping
+                      else (command_response.content | from_json)
+                    }}
+
+              - if:
+                  - condition: template
+                    value_template: >-
+                      {{
+                        command_response.status == 200
+                        and result_body is mapping
+                        and (result_body.get('result', false) | bool)
+                      }}
+
+                then:
+                  - action: mqtt.publish
+                    data:
+                      topic: "arlo/{{ camera }}/pir_led/state"
+                      payload: "{{ trigger.payload | upper }}"
+                      qos: 1
+                      retain: true
+
+
+          #####################################################################
+          # VIDEO QUALITY
+          #####################################################################
+
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{
+                    trigger.id == 'quality'
+                    and trigger.payload | lower in
+                      ['low', 'medium', 'high', 'subscription', 'insane']
+                  }}
+
+            sequence:
+              - action: rest_command.arlo_set_quality
+                data:
+                  serial: "{{ serial }}"
+                  quality: "{{ trigger.payload | lower }}"
+                response_variable: command_response
+
+              - variables:
+                  result_body: >-
+                    {{
+                      command_response.content
+                      if command_response.content is mapping
+                      else (command_response.content | from_json)
+                    }}
+
+              - if:
+                  - condition: template
+                    value_template: >-
+                      {{
+                        command_response.status == 200
+                        and result_body is mapping
+                        and (result_body.get('result', false) | bool)
+                      }}
+
+                then:
+                  - action: mqtt.publish
+                    data:
+                      topic: "arlo/{{ camera }}/quality/state"
+                      payload: "{{ trigger.payload | lower }}"
+                      qos: 1
+                      retain: true
+
+
+          #####################################################################
+          # STATUS REFRESH
+          #####################################################################
+
+          - conditions:
+              - condition: template
+                value_template: "{{ trigger.id == 'refresh' }}"
+
+            sequence:
+              - action: script.arlo_refresh_status
+                data:
+                  camera: "{{ camera }}"
+                  serial: "{{ serial }}"
+
+    mode: parallel
+    max: 20

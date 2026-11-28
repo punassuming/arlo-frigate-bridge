@@ -13,14 +13,17 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.storage import Store
 
 from .api import ArloCamApiClient, ArloCamApiError
+from .spotlight import SpotlightManager
 from .const import (
     CONF_CAMERA_MAP,
     CONF_MAX_ACTIVE,
     CONF_MOTION_TAIL,
     CONF_MQTT_PREFIX,
     CONF_SCAN_INTERVAL,
+    CONF_SPOTLIGHT_DEFAULTS,
     DEFAULT_MAX_ACTIVE,
     DEFAULT_MOTION_TAIL,
     DEFAULT_MQTT_PREFIX,
@@ -103,6 +106,9 @@ class ArloRuntime:
         self._unsubscribe_home_assistant_started = None
         self.frigate_requested: dict[str, bool] = {}
         self.frigate_active: dict[str, bool] = {}
+        camera_locks: dict[str, asyncio.Lock] = {}
+        self.spotlight = SpotlightManager(client, Store(hass, 1, f"{DOMAIN}.spotlight.{entry.entry_id}"), coordinator.async_update_listeners, hass.async_create_task, locks=camera_locks)
+        self.night_vision = SpotlightManager(client, Store(hass, 1, f"{DOMAIN}.night_vision.{entry.entry_id}"), coordinator.async_update_listeners, hass.async_create_task, policy="night_vision", locks=camera_locks)
 
     @property
     def mqtt_prefix(self) -> str:
@@ -124,6 +130,16 @@ class ArloRuntime:
 
     async def async_start(self) -> None:
         """Subscribe to Frigate's authoritative camera-enabled state."""
+        raw_defaults = self.entry.options.get(CONF_SPOTLIGHT_DEFAULTS, "{}")
+        try:
+            defaults = json.loads(raw_defaults) if isinstance(raw_defaults, str) else raw_defaults
+        except (TypeError, json.JSONDecodeError):
+            defaults = {}
+        await self.spotlight.load(self.camera_map(), defaults if isinstance(defaults, dict) else {})
+        await self.night_vision.load(self.camera_map())
+        for serial in self.configured_serials:
+            self.spotlight.schedule(serial)
+            self.night_vision.schedule(serial)
         topic = f"{self.mqtt_prefix}/+/enabled/state"
         self._unsubscribe_frigate_state = await async_subscribe(
             self.hass, topic, self._handle_frigate_state
@@ -217,9 +233,12 @@ class ArloRuntime:
         except asyncio.CancelledError:
             return
         finally:
-            self._tasks.pop(serial, None)
+            if self._tasks.get(serial) is asyncio.current_task():
+                self._tasks.pop(serial, None)
 
     async def shutdown(self) -> None:
+        self.spotlight.close()
+        self.night_vision.close()
         if self._unsubscribe_frigate_state is not None:
             self._unsubscribe_frigate_state()
             self._unsubscribe_frigate_state = None

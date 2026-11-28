@@ -30,6 +30,7 @@ SENSORS = (
     ArloSensorDescription(key="wifi_rssi", name="Wi-Fi RSSI", native_unit_of_measurement="dBm", device_class=SensorDeviceClass.SIGNAL_STRENGTH, state_class=SensorStateClass.MEASUREMENT, value_fn=lambda s: s.get("WifiRSSI")),
     ArloSensorDescription(key="signal", name="Signal indicator", state_class=SensorStateClass.MEASUREMENT, value_fn=lambda s: s.get("SignalStrengthIndicator")),
     ArloSensorDescription(key="failed_streams", name="Failed streams", state_class=SensorStateClass.TOTAL_INCREASING, value_fn=lambda s: s.get("FailedStreams")),
+    ArloSensorDescription(key="ir_leds_on_counter", name="Infrared LED on counter", entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda s: s.get("IRLEDsOn")),
     ArloSensorDescription(key="firmware", name="Firmware", entity_category=EntityCategory.DIAGNOSTIC, value_fn=lambda s: s.get("SystemFirmwareVersion")),
 )
 

@@ -1,4 +1,4 @@
-# Arlo Cam API for Home Assistant and Frigate
+# Arlo Frigate Bridge
 
 HACS integration and private deployment generator for battery-powered Arlo
 cameras using Arlo CAM API, MediaMTX, Frigate, MQTT, and Home Assistant webhooks.
@@ -9,11 +9,21 @@ cameras using Arlo CAM API, MediaMTX, Frigate, MQTT, and Home Assistant webhooks
 - PIR-driven Frigate enable/disable with confirmed MQTT state
 - Restart-safe battery timers and local-only webhooks
 - A YAML inventory that renders the camera-host stack and a Frigate patch
+- References to related Home Assistant projects and legacy package examples
+
+For the household deployment, source provenance, and the consolidation status,
+see [system inventory](docs/SYSTEM_INVENTORY.md). The reference examples and
+linked third-party projects do not deploy automatically.
+
+See [Home Assistant companions](docs/COMPANIONS.md) for the Frigate integration
+and camera-card installation sequence.
+The [capability inventory](docs/CAPABILITIES.md) identifies which component
+owns each camera feature and which values are requested or observed.
 
 ## Install
 
-Add `https://github.com/punassuming/hass-arlo-custom` to HACS as an
-**Integration**, install it, restart Home Assistant, and add **Arlo Cam API**
+Add `https://github.com/punassuming/arlo-frigate-bridge` to HACS as an
+**Integration**, install it, restart Home Assistant, and add **Arlo Frigate Bridge**
 from Settings → Devices & services.
 
 Copy [`config/inventory.example.yaml`](config/inventory.example.yaml) to the
