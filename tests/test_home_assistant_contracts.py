@@ -22,3 +22,9 @@ class HomeAssistantContractTest(unittest.TestCase):
         category = next(node.value for node in sensor.body if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "_attr_entity_category" for target in node.targets))
         self.assertIsInstance(category, ast.Attribute)
         self.assertEqual(ast.unparse(category), "EntityCategory.DIAGNOSTIC")
+
+    def test_one_shot_start_listener_is_cleared_when_fired(self):
+        tree = ast.parse((ROOT / "coordinator.py").read_text(encoding="utf-8"))
+        runtime = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "ArloRuntime")
+        method = next(node for node in runtime.body if isinstance(node, ast.FunctionDef) and node.name == "_handle_home_assistant_started")
+        self.assertTrue(any(isinstance(node, ast.Assign) and ast.unparse(node) == "self._unsubscribe_home_assistant_started = None" for node in method.body))

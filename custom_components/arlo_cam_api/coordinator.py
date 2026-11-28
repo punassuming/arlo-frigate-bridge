@@ -208,6 +208,9 @@ class ArloRuntime:
 
     @callback
     def _handle_home_assistant_started(self, _event: Event) -> None:
+        # One-shot listeners remove themselves when fired; do not unsubscribe
+        # them again during an options reload or integration unload.
+        self._unsubscribe_home_assistant_started = None
         self.hass.async_create_task(self.async_force_all_off())
 
     @callback
