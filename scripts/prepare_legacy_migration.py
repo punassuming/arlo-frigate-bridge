@@ -58,7 +58,7 @@ def prepare(package: dict) -> dict:
         if legacy["conditions"][0].get("value_template") != "{{ camera != '' }}":
             raise ValueError("Unsupported legacy motion condition")
         legacy["conditions"][0]["value_template"] = "{{ " + LEGACY_SELECTED + " }}"
-        automation["variables"]["bridge_serial"] = "{{ camera_by_serial | dict2items | selectattr('value', 'eq', camera) | map(attribute='key') | first | default('') }}"
+        automation["variables"]["bridge_serial"] = "{% for key, value in camera_by_serial.items() %}{% if value == camera %}{{ key }}{% endif %}{% endfor %}"
         choices.insert(0, {
             "conditions": [{"condition": "template", "value_template": "{{ " + BRIDGE_SELECTED + " }}"}],
             "sequence": [{"event": "arlo_frigate_bridge_migration", "event_data": {"kind": kind, "serial_number": "{{ bridge_serial }}"}}],
@@ -79,10 +79,11 @@ def prepare(package: dict) -> dict:
         "triggers": [{"trigger": "webhook", "webhook_id": Secret("arlo_status_webhook_id"), "allowed_methods": ["POST"], "local_only": False}],
         "variables": {
             "camera_by_serial": camera_by_serial,
-            "serial": "{{ trigger.json.serial_number | default('', true) }}",
+            "payload": "{% set j = trigger.get('json', {}) %}{% set d = trigger.get('data', {}) %}{{ j if j is mapping and j else d }}",
+            "serial": "{{ payload.get('serial_number', '') if payload is mapping else '' }}",
             "camera": "{{ camera_by_serial.get(serial, '') }}",
         },
-        "conditions": [{"condition": "template", "value_template": "{{ trigger.json is mapping and trigger.json.registration is defined and " + BRIDGE_SELECTED + " }}"}],
+        "conditions": [{"condition": "template", "value_template": "{{ payload is mapping and payload.get('registration') is not none and " + BRIDGE_SELECTED + " }}"}],
         "actions": [{"event": "arlo_frigate_bridge_migration", "event_data": {"kind": "registration", "serial_number": "{{ serial }}"}}],
         "mode": "parallel", "max": 20,
     })

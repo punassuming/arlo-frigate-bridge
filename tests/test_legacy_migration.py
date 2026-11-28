@@ -27,7 +27,10 @@ class LegacyMigrationTest(unittest.TestCase):
         self.assertIn("not is_state", restart[0]["value_template"])
         self.assertEqual(len(result["input_boolean"]), 3)
         registration = automations["arlo_bridge_registration_relay"]
-        self.assertIn("registration is defined", registration["conditions"][0]["value_template"])
+        self.assertIn("payload.get('registration') is not none", registration["conditions"][0]["value_template"])
+        for key in ("arlo_frigate_motion_start", "arlo_frigate_motion_timeout"):
+            self.assertNotIn("dict2items", automations[key]["variables"]["bridge_serial"])
+        self.assertIn("trigger.get('data', {})", registration["variables"]["payload"])
         self.assertFalse(registration["triggers"][0]["local_only"])
         dumped = module.yaml.dump(result, Dumper=module.Dumper, sort_keys=False)
         self.assertIn("!secret 'arlo_status_webhook_id'", dumped)
