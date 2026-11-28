@@ -11,7 +11,7 @@ from typing import Any
 from homeassistant.components.mqtt import async_publish, async_subscribe
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.storage import Store
 
@@ -163,6 +163,7 @@ class ArloRuntime:
     def _camera_to_serial(self) -> dict[str, str]:
         return {camera: serial for serial, camera in self.camera_map().items()}
 
+    @callback
     def _handle_frigate_state(self, message) -> None:
         """Record an acknowledgement from Frigate, not merely a published command."""
         suffix = "/enabled/state"
@@ -205,9 +206,11 @@ class ArloRuntime:
             return
         self._replace_timer(serial, int(self.entry.options.get(CONF_MOTION_TAIL, DEFAULT_MOTION_TAIL)))
 
+    @callback
     def _handle_home_assistant_started(self, _event: Event) -> None:
         self.hass.async_create_task(self.async_force_all_off())
 
+    @callback
     def _handle_frigate_availability(self, message) -> None:
         if message.payload.strip().lower() == "online":
             self.hass.async_create_task(self.async_force_all_off())
