@@ -62,7 +62,7 @@ class ArloSensor(ArloEntity, SensorEntity):
 class ArloWebhookSensor(ArloServerEntity, SensorEntity):
     _attr_name = "Webhook paths"
     _attr_icon = "mdi:webhook"
-    _attr_entity_category = "diagnostic"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, runtime: ArloRuntime) -> None:
         super().__init__(runtime)
